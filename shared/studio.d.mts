@@ -160,3 +160,7 @@ export type CreateMessage = (params: MessageRequest) => Promise<unknown>
 export function runForTool(create: CreateMessage, params: MessageRequest, toolName: string): Promise<{ input: unknown; sources: SourceLink[] }>
 export function researchTrendsWith(create: CreateMessage, opts: TrendRequestInput): Promise<Trend[]>
 export function writePlotWith(create: CreateMessage, opts: PlotRequestInput): Promise<Plot>
+
+export const REVISIONS: { id: string; label: string; instruction: string }[]
+export function buildReviseRequest(input: { plot: Plot; style: StylePreset; instruction: string; model?: string }): MessageRequest
+export function revisePlotWith(create: CreateMessage, input: { plot: Plot; style: StylePreset; instruction: string; model?: string }): Promise<Plot>

@@ -133,6 +133,21 @@ test('plot writing: answer in prose gets one nudge, result is validated and time
   assert.ok(calls[0].body.tools.some((t) => t.type === 'web_search_20260209'), 'fact-check search is on by default')
 })
 
+test('revising a plot keeps its length and sends the current plot to Claude', async () => {
+  mock.state.claude.calls.length = 0
+  const r = await post('/api/ai/revise', { plot, style: STYLE_PRESETS[1], instruction: 'Make the hook far more gripping.' })
+  assert.equal(r.status, 200, JSON.stringify(r.json))
+  assert.equal(r.json.plot.title, 'Revised: the 3 a.m. mocktail test')
+  assert.equal(r.json.plot.seconds, plot.seconds)
+  assert.equal(r.json.plot.format, plot.format)
+  const [call] = mock.state.claude.calls
+  assert.match(call.body.messages[0].content, /Revise it: Make the hook far more gripping\./)
+  assert.match(call.body.messages[0].content, /"on_screen_text": "3 A\.M\. AGAIN"/)
+  assert.match(call.body.messages[0].content, new RegExp(`exactly ${plot.seconds} seconds`))
+  assert.equal(call.body.tools.length, 1, 'no web search for a rewrite')
+  assert.equal((await post('/api/ai/revise', { plot, style: STYLE_PRESETS[1], instruction: '' })).status, 400)
+})
+
 test('plot validation: bad format or missing style is refused', async () => {
   assert.equal((await post('/api/ai/plot', { trend: { title: 'x' }, format: 'nope', style: STYLE_PRESETS[0] })).status, 400)
   assert.equal((await post('/api/ai/plot', { trend: { title: 'x' }, format: 'story', style: {} })).status, 400)

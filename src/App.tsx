@@ -15,6 +15,7 @@ import { PLATFORM_META } from './data'
 import type { Platform } from './types'
 import type { Focus, Go, View } from './nav'
 import { health, loadBackend, saveBackend } from './backend/api'
+import { useInstall } from './install'
 
 const NAV: { id: View; label: string; ico: string }[] = [
   { id: 'dashboard', label: 'Dashboard', ico: '◲' },
@@ -56,6 +57,7 @@ export default function App() {
   const [view, setView] = useState<View>(() => (notice ? 'accounts' : 'dashboard'))
   const [focus, setFocus] = useState<Focus>({})
   const [publishing, setPublishing] = useState<string | null>(null)
+  const install = useInstall()
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('clipforge.theme')
     if (saved === 'light' || saved === 'dark') return saved
@@ -106,6 +108,12 @@ export default function App() {
           </button>
         ))}
         <div className="nav-spacer" />
+        {install.canInstall && (
+          <button className="nav-item install-btn" onClick={() => void install.install()}>
+            <span className="ico">⬇</span>
+            Install app
+          </button>
+        )}
         <button className="theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           <span>{theme === 'dark' ? '☀' : '☾'}</span>
           {theme === 'dark' ? 'Light mode' : 'Dark mode'}

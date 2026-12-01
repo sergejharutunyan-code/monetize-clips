@@ -205,6 +205,7 @@ upload links. Mark it posted and it is tracked like any other post.
 | POST | `/api/jobs/:id/cancel` · `/retry` | token | Cancel a scheduled post / retry a failed one |
 | POST | `/api/ai/trends` | token | Claude trend research with web search |
 | POST | `/api/ai/plot` | token | Claude plot package for a trend, format, style and length |
+| POST | `/api/ai/revise` | token | Claude revision of a plot package by instruction |
 | GET | `/api/trends/google` | token | Google Trends daily searches (`?geo=US`) |
 | GET | `/api/trending` | token | YouTube "most popular" (server key) |
 | GET | `/api/higgsfield` | token | Whether Higgsfield is set up, and the models offered |

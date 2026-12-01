@@ -119,7 +119,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ),
       removeClip: (id) => {
         const gone = clipsRef.current.find((c) => c.id === id)
-        for (const key of [gone?.localMediaId, gone?.voiceoverId, ...(gone?.segments ?? []).map((s) => s.localMediaId)]) {
+        for (const key of [gone?.localMediaId, gone?.voiceoverId, gone?.musicId, ...(gone?.segments ?? []).map((s) => s.localMediaId)]) {
           if (key) void deleteBlob(key)
         }
         setClips((prev) => prev.filter((c) => c.id !== id))

@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { useStore } from '../store'
+import { makeBackup, readBackup } from '../backup'
+import { useInstall } from '../install'
 
 const STEPS = [
   { title: 'Trend', body: 'Pick a topic people are searching for or arguing about this week. The trend is the topic, never someone else’s footage.' },
@@ -10,7 +13,34 @@ const STEPS = [
 ]
 
 export function Playbook() {
-  const { clearAll, clips } = useStore()
+  const { clearAll, clips, replaceAll, savedTrends, saveTrend, styles, saveStyle, defaultStyleId, setDefaultStyle } = useStore()
+  const install = useInstall()
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const download = () => {
+    const blob = makeBackup(clips, savedTrends, styles, defaultStyleId)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `clipforge-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  }
+
+  const restore = async (file: File | undefined) => {
+    if (!file) return
+    setMsg(null)
+    try {
+      const b = await readBackup(file)
+      if (!confirm(`Restore ${b.videos.length} videos, ${b.trends.length} saved trends and ${b.styles.length} styles? Your current video list on this device is replaced.`)) return
+      replaceAll(b.videos)
+      for (const t of [...b.trends].reverse()) saveTrend(t)
+      for (const s of b.styles) saveStyle(s)
+      if (b.defaultStyleId) setDefaultStyle(b.defaultStyleId)
+      setMsg(`Restored ${b.videos.length} videos. Video and audio files are not in backups: re-attach them where needed.`)
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not read that backup.')
+    }
+  }
 
   return (
     <>
@@ -92,11 +122,36 @@ export function Playbook() {
           <span className="card-hint">{clips.length} videos stored in this browser</span>
         </div>
         <p className="muted" style={{ fontSize: 13.5, marginTop: 0 }}>
-          Videos, saved trends, styles, clip files and voiceovers live in this browser. Connect a backend in Accounts to keep a copy in an account.
+          Videos, saved trends, styles, clip files and voiceovers live in this browser. A backup holds the text — plots,
+          captions, post status, trends and styles — so you can move to another device; video and audio files stay here.
         </p>
-        <button className="btn danger" onClick={() => confirm('Delete all videos from this browser? This cannot be undone.') && clearAll()}>
-          Clear all videos
-        </button>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button className="btn" onClick={download}>⬇ Download backup</button>
+          <label className="btn" style={{ cursor: 'pointer' }}>
+            ⬆ Restore backup
+            <input type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={(e) => void restore(e.target.files?.[0])} />
+          </label>
+          <button className="btn danger" onClick={() => confirm('Delete all videos from this browser? This cannot be undone.') && clearAll()}>
+            Clear all videos
+          </button>
+        </div>
+        {msg && <div className="callout info" style={{ marginTop: 12 }} role="status">{msg}</div>}
+      </div>
+
+      <div className="card card-pad" style={{ marginTop: 16 }}>
+        <div className="card-head">
+          <h3 className="card-title">Use it like an app</h3>
+          <span className="card-hint">{install.installed ? 'installed ✓' : ''}</span>
+        </div>
+        {install.installed ? (
+          <p className="muted" style={{ fontSize: 13.5, margin: 0 }}>You are using the installed app. It opens even without a connection.</p>
+        ) : install.canInstall ? (
+          <button className="btn primary" onClick={() => void install.install()}>Install ClipForge on this device</button>
+        ) : install.iosHint ? (
+          <p className="muted" style={{ fontSize: 13.5, margin: 0 }}>On iPhone or iPad: tap <strong>Share</strong> in Safari, then <strong>Add to Home Screen</strong>.</p>
+        ) : (
+          <p className="muted" style={{ fontSize: 13.5, margin: 0 }}>Open this page in Chrome or Safari on your phone and add it to your home screen: it then opens full-screen like an app, even offline.</p>
+        )}
       </div>
     </>
   )

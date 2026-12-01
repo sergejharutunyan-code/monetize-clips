@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { Clip, Segment } from '../types'
+import type { AssemblySettings, Clip, Segment } from '../types'
 import { uid } from '../data'
 import { fmtDuration } from '../utils'
 import { deleteBlob, newMediaId, putBlob, useClipVideo } from '../media'
 import {
-  captionsFromScenes, drawAt, primeFromTap, playSequence, setMonitor, targetDims, timeline,
+  captionsFromScenes, drawAt, primeFromTap, playSequence, renderCover, setMonitor, targetDims, timeline, wordsFromScenes,
   type ExportResult, type Quality, type Sequence,
 } from '../render'
+import { canShareFile, downloadFile, shareFile } from '../publish'
 import type { Focus, Go } from '../nav'
 
 const isReady = (s: Segment) => Boolean(s.localMediaId || (s.url && s.renderStatus !== 'failed'))
@@ -64,10 +65,20 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
 
   const [durations, setDurations] = useState<Record<string, number>>({})
   const [voDuration, setVoDuration] = useState(0)
-  const [captionsOn, setCaptionsOn] = useState(true)
-  const [titleOn, setTitleOn] = useState(true)
-  const [clipVolume, setClipVolume] = useState(clip.generation?.narration === 'model' ? 1 : 0.35)
-  const [voiceVolume, setVoiceVolume] = useState(1)
+  const musicRef = useRef<HTMLAudioElement>(null)
+  const [musicReady, setMusicReady] = useState(false)
+  const [coverBusy, setCoverBusy] = useState(false)
+  const a: AssemblySettings = {
+    captions: true,
+    subtitles: Boolean(plot?.narration),
+    title: true,
+    clipVolume: clip.generation?.narration === 'model' ? 1 : 0.35,
+    voiceVolume: 1,
+    musicVolume: 0.5,
+    duck: true,
+    ...clip.assembly,
+  }
+  const setA = (patch: Partial<AssemblySettings>) => mutateClip(clip.id, (c) => ({ assembly: { ...a, ...c.assembly, ...patch } }))
   const [quality, setQuality] = useState<Quality>('1080p')
   const [mode, setMode] = useState<'idle' | 'preview' | 'export'>('idle')
   const [pos, setPos] = useState(0)
@@ -82,6 +93,7 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
   const ready = segments.filter(isReady)
   const allLoaded = ready.every((s) => durations[s.id] > 0)
   const voice = useClipVideo(clip.voiceoverId ? { localMediaId: clip.voiceoverId } : null)
+  const music = useClipVideo(clip.musicId ? { localMediaId: clip.musicId } : null)
   const dims = targetDims(clip.aspectRatio, quality)
 
   const setSegments = (fn: (segs: Segment[]) => Segment[]) =>
@@ -129,13 +141,16 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
     return {
       clips: parts,
       voiceover,
+      music: clip.musicId && musicRef.current && musicReady ? { el: musicRef.current, volume: a.musicVolume, duck: a.duck } : null,
       overlay: {
-        captions: captionsOn && plot ? captionsFromScenes(plot.scenes, plot.seconds, total) : [],
-        hook: titleOn && clip.title ? { text: clip.title, until: 2.5 } : null,
+        captions: a.captions && plot ? captionsFromScenes(plot.scenes, plot.seconds, total) : [],
+        // The narration's words follow the voiceover when there is one, else the video.
+        words: a.subtitles && plot ? wordsFromScenes(plot.scenes, plot.seconds, voiceover ? voDuration : total) : [],
+        hook: a.title && clip.title ? { text: clip.title, until: 2.5 } : null,
         style: style.caption,
       },
-      clipVolume,
-      voiceVolume,
+      clipVolume: a.clipVolume,
+      voiceVolume: a.voiceVolume,
       holdForVoiceover: true,
     }
   }
@@ -158,7 +173,7 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
     }
     void drawAt(ctx, s, Math.min(pos, timeline(s).total - 0.05)).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pos, mode, captionsOn, titleOn, allLoaded, segments, dims.w, dims.h, voDuration, style])
+  }, [pos, mode, a.captions, a.subtitles, a.title, allLoaded, segments, dims.w, dims.h, voDuration, style, plot])
 
   useEffect(() => () => abortRef.current?.abort(), [])
   useEffect(() => () => { if (result) URL.revokeObjectURL(result.url) }, [result])
@@ -214,6 +229,39 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
       })
   }
 
+  const saveMusic = async (f: File) => {
+    const id = newMediaId()
+    await putBlob(id, f)
+    setMusicReady(false)
+    mutateClip(clip.id, (c) => {
+      if (c.musicId) void deleteBlob(c.musicId)
+      return { musicId: id, musicName: f.name }
+    })
+  }
+  const removeMusic = () =>
+    mutateClip(clip.id, (c) => {
+      if (c.musicId) void deleteBlob(c.musicId)
+      return { musicId: undefined, musicName: undefined }
+    })
+
+  /** Cover image (thumbnail) from the frame on screen, with the title large. */
+  const cover = async () => {
+    const s = buildSequence()
+    if (!s) return
+    setCoverBusy(true)
+    setError(null)
+    try {
+      const blob = await renderCover(s, Math.min(pos, timeline(s).total - 0.05), clip.title, targetDims(clip.aspectRatio, '1080p'))
+      const file = new File([blob], `${clip.title.replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').slice(0, 50) || 'cover'}-cover.png`, { type: 'image/png' })
+      if (canShareFile(file)) await shareFile(file)
+      else downloadFile(file)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not make the cover.')
+    } finally {
+      setCoverBusy(false)
+    }
+  }
+
   const busy = mode !== 'idle'
 
   return (
@@ -240,6 +288,7 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
           />
         ))}
         {voice.src && <audio ref={voRef} src={voice.src} preload="auto" onLoadedMetadata={(e) => setVoDuration(e.currentTarget.duration || 0)} />}
+        {music.src && <audio ref={musicRef} src={music.src} preload="auto" onLoadedMetadata={() => setMusicReady(true)} />}
       </div>
 
       <div className="editor-grid">
@@ -256,6 +305,12 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
             <input type="range" min={0} max={Math.max(0.1, total)} step={0.05} value={Math.min(pos, total)} onChange={(e) => setPos(Number(e.target.value))}
               disabled={busy || !seq} style={{ flex: 1, minWidth: 0 }} aria-label="Position" />
             <span className="badge" style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtDuration(Math.round(pos))} / {fmtDuration(Math.round(total))}</span>
+          </div>
+          <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
+            <button className="btn sm" onClick={() => void cover()} disabled={busy || !seq || coverBusy}>
+              {coverBusy ? 'Making cover…' : '🖼 Cover image from this frame'}
+            </button>
+            <span className="muted" style={{ fontSize: 11.5 }}>Scrub to a good frame first. 1080×1920 PNG with the title.</span>
           </div>
           {!allLoaded && ready.length > 0 && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Loading clips…</div>}
         </div>
@@ -318,15 +373,46 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
           <div className="card card-pad">
             <div className="field-label">Text &amp; sound</div>
             <label className="check-row" style={{ marginBottom: 6 }}>
-              <input type="checkbox" checked={captionsOn} onChange={(e) => setCaptionsOn(e.target.checked)} disabled={busy} />
-              <span>Burn in the on-screen text from the plot</span>
+              <input type="checkbox" checked={a.subtitles} onChange={(e) => setA({ subtitles: e.target.checked })} disabled={busy || !plot} />
+              <span>Subtitles of the narration, word by word</span>
+            </label>
+            <label className="check-row" style={{ marginBottom: 6 }}>
+              <input type="checkbox" checked={a.captions} onChange={(e) => setA({ captions: e.target.checked })} disabled={busy} />
+              <span>Each scene’s on-screen text</span>
             </label>
             <label className="check-row" style={{ marginBottom: 10 }}>
-              <input type="checkbox" checked={titleOn} onChange={(e) => setTitleOn(e.target.checked)} disabled={busy} />
+              <input type="checkbox" checked={a.title} onChange={(e) => setA({ title: e.target.checked })} disabled={busy} />
               <span>Title card for the first 2.5 seconds</span>
             </label>
-            <Slider label={`Clip sound ${Math.round(clipVolume * 100)}%`} value={clipVolume} onChange={setClipVolume} disabled={busy} />
-            <Slider label={`Voiceover ${Math.round(voiceVolume * 100)}%`} value={voiceVolume} onChange={setVoiceVolume} disabled={busy || !clip.voiceoverId} />
+            <Slider label={`Clip sound ${Math.round(a.clipVolume * 100)}%`} value={a.clipVolume} onChange={(v) => setA({ clipVolume: v })} disabled={busy} />
+            <Slider label={`Voiceover ${Math.round(a.voiceVolume * 100)}%`} value={a.voiceVolume} onChange={(v) => setA({ voiceVolume: v })} disabled={busy || !clip.voiceoverId} />
+          </div>
+
+          <div className="card card-pad">
+            <div className="card-head">
+              <h3 className="card-title">Music</h3>
+              <span className="card-hint">{clip.musicName ?? 'optional'}</span>
+            </div>
+            {clip.musicId ? (
+              <>
+                <Slider label={`Music ${Math.round(a.musicVolume * 100)}%`} value={a.musicVolume} onChange={(v) => setA({ musicVolume: v })} disabled={busy} />
+                <label className="check-row" style={{ marginBottom: 10 }}>
+                  <input type="checkbox" checked={a.duck} onChange={(e) => setA({ duck: e.target.checked })} disabled={busy} />
+                  <span>Lower the music while the voice speaks</span>
+                </label>
+              </>
+            ) : null}
+            <div className="row wrap" style={{ gap: 8 }}>
+              <label className="btn sm" style={{ cursor: 'pointer' }}>
+                {clip.musicId ? '↻ Replace music' : '♪ Add music'}
+                <input type="file" accept="audio/*" style={{ display: 'none' }} disabled={busy}
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) void saveMusic(f) }} />
+              </label>
+              {clip.musicId && <button className="btn ghost sm danger" disabled={busy} onClick={removeMusic}>Remove</button>}
+            </div>
+            <div className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
+              Loops under the whole video and fades out at the end. Use music you have the rights to (for example the YouTube Audio Library), or the platform’s own sounds after posting.
+            </div>
           </div>
 
           <div className="card card-pad">
@@ -355,6 +441,7 @@ function Editor({ clip, go, onPublish }: { clip: Clip; go: Go; onPublish: (clipI
                   <button className="btn primary" onClick={() => onPublish(clip.id)}>Publish…</button>
                   <a className="btn" href={result.url} download={`${clip.title.replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').slice(0, 50) || 'video'}.${result.ext}`}>⬇ Download</a>
                   <span className="badge post-published">saved to Videos ✓</span>
+                  <span className="badge">{result.platformReady ? 'MP4 · H.264 + AAC' : result.ext.toUpperCase()}</span>
                 </div>
                 {!result.platformReady && (
                   <div className="platform-note" style={{ marginTop: 6 }}>
