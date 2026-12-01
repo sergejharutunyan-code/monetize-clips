@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import type { Clip, Plot, Scene } from '../types'
-import { WORDS_PER_SECOND, formatById } from '../../shared/studio.mjs'
+import { REVISIONS, WORDS_PER_SECOND, formatById } from '../../shared/studio.mjs'
+import { revisePlot, useEngine } from '../ai'
 import { copyText } from '../publish'
 
 const countWords = (s: string) => (s.trim().match(/\S+/g) || []).length
@@ -9,9 +10,44 @@ const t1 = (n: number) => Math.round(n * 10) / 10
 
 /** The plot package, editable in place: scenes, narration, captions, post text. */
 export function PlotView({ clip }: { clip: Clip }) {
-  const { mutateClip } = useStore()
+  const { mutateClip, styleById } = useStore()
   const plot = clip.plot as Plot
+  const engine = useEngine()
   const [copied, setCopied] = useState<string | null>(null)
+  const [instruction, setInstruction] = useState('')
+  const [revising, setRevising] = useState<string | null>(null)
+  const [elapsed, setElapsed] = useState(0)
+  const [reviseError, setReviseError] = useState<string | null>(null)
+  const [previous, setPrevious] = useState<Plot | null>(null)
+
+  useEffect(() => {
+    if (!revising) return
+    const started = Date.now()
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(t)
+  }, [revising])
+
+  const applyPlot = (p: Plot) =>
+    mutateClip(clip.id, () => ({ plot: p, title: p.title, hook: p.hook, caption: p.caption, hashtags: p.hashtags }))
+
+  const revise = async (label: string, text: string) => {
+    if (!text.trim()) return
+    setRevising(label)
+    setElapsed(0)
+    setReviseError(null)
+    const before = plot
+    try {
+      const next = await revisePlot({ plot: before, style: styleById(clip.styleId), instruction: text.trim() })
+      setPrevious(before)
+      applyPlot(next)
+      setInstruction('')
+    } catch (e) {
+      setReviseError(e instanceof Error ? e.message : 'Revising failed.')
+    } finally {
+      setRevising(null)
+    }
+  }
+  const canRevise = engine && engine.engine !== 'offline'
 
   const patchPlot = (fn: (p: Plot) => Partial<Plot>, extra: Partial<Clip> = {}) =>
     mutateClip(clip.id, (c) => {
@@ -45,6 +81,32 @@ export function PlotView({ clip }: { clip: Clip }) {
           Written by the offline template writer: generic on purpose. Connect Claude in Accounts for a script about the actual topic, then press “Change &amp; rewrite”.
         </div>
       )}
+
+      <div className="revise-bar">
+        <div className="field-label" style={{ marginBottom: 6 }}>Revise with Claude</div>
+        <div className="chips">
+          {REVISIONS.map((r) => (
+            <button key={r.id} className="chip" disabled={!canRevise || Boolean(revising)} onClick={() => void revise(r.label, r.instruction)}>
+              {revising === r.label ? `${r.label}… ${elapsed}s` : r.label}
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ gap: 6, marginTop: 8 }}>
+          <input className="player-input" value={instruction} onChange={(e) => setInstruction(e.target.value)} disabled={!canRevise || Boolean(revising)}
+            placeholder={canRevise ? 'Or say what to change, e.g. “make the cat the narrator”' : 'Connect Claude in Accounts to revise'}
+            onKeyDown={(e) => { if (e.key === 'Enter') void revise('custom', instruction) }} aria-label="Revision instruction" />
+          <button className="btn sm" disabled={!canRevise || Boolean(revising) || !instruction.trim()} onClick={() => void revise('custom', instruction)}>
+            {revising === 'custom' ? `Revising… ${elapsed}s` : 'Revise'}
+          </button>
+        </div>
+        {previous && !revising && (
+          <div className="platform-note">
+            Revised. <button className="link-btn" onClick={() => { applyPlot(previous); setPrevious(null) }}>Undo</button>
+            {clip.segments?.length ? ' · Clips you already made follow the earlier version.' : ''}
+          </div>
+        )}
+        {reviseError && <div className="platform-note bad" role="alert">{reviseError}</div>}
+      </div>
 
       <div className="field">
         <label htmlFor="plot-title">Title</label>

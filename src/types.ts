@@ -70,6 +70,20 @@ export interface Segment {
   name?: string
 }
 
+export interface AssemblySettings {
+  /** Burn in each scene's on-screen text. */
+  captions: boolean
+  /** Word-by-word subtitles of the narration. */
+  subtitles: boolean
+  /** Title card for the first seconds. */
+  title: boolean
+  clipVolume: number
+  voiceVolume: number
+  musicVolume: number
+  /** Lower the music while the voiceover speaks. */
+  duck: boolean
+}
+
 /** A video project: the trend, the plot, the generated pieces and the final cut. */
 export interface Clip {
   id: string
@@ -92,6 +106,11 @@ export interface Clip {
   segments?: Segment[]
   /** Recorded or uploaded narration (saved in this browser). */
   voiceoverId?: string
+  /** Background music file (saved in this browser). */
+  musicId?: string
+  musicName?: string
+  /** How the final cut is put together (remembered per video). */
+  assembly?: AssemblySettings
 
   /** The final cut as a hosted URL (your own link, or this video on the backend). */
   videoUrl?: string

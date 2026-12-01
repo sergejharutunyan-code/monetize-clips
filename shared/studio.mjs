@@ -731,3 +731,72 @@ export async function writePlotWith(create, opts) {
   const { input } = await runForTool(create, buildPlotRequest(opts), PLOT_TOOL.name)
   return normalizePlot(input, { seconds: opts.seconds, format: opts.format, tone: opts.tone, trend: opts.trend, provider: 'claude' })
 }
+
+// ---------------------------------------------------------------- revising a plot
+
+/** One-tap revisions offered in the Studio. */
+export const REVISIONS = [
+  { id: 'hook', label: 'Stronger hook', instruction: 'Make the hook far more gripping: open on the most surprising moment, number or question, so nobody scrolls past in the first two seconds.' },
+  { id: 'funny', label: 'Funnier', instruction: 'Make it funnier: sharper jokes, a comic escalation, and a better punchline at the end.' },
+  { id: 'simple', label: 'Simpler words', instruction: 'Rewrite the narration in plain, everyday words a 12-year-old understands, with short sentences.' },
+  { id: 'twist', label: 'Add a twist', instruction: 'Add an unexpected but fitting twist before the ending.' },
+  { id: 'tight', label: 'Tighter', instruction: 'Cut every unnecessary word from the narration so it breathes; keep only the strongest lines.' },
+  { id: 'cta', label: 'Better ending', instruction: 'Make the last scene land harder and end with a natural reason to follow or comment.' },
+]
+
+/** A normalized plot back in the shape submit_plot uses. */
+function plotToInput(plot) {
+  return {
+    title: plot.title,
+    hook: plot.hook,
+    logline: plot.logline,
+    beats: plot.beats,
+    characters: plot.characters,
+    scenes: plot.scenes.map((s) => ({
+      duration_sec: Math.round(s.duration),
+      visual: s.visual,
+      camera: s.camera,
+      narration: s.narration,
+      on_screen_text: s.onScreenText,
+      sfx: s.sfx,
+    })),
+    caption: plot.caption,
+    hashtags: plot.hashtags.map((h) => h.replace(/^#/, '')),
+    fact_notes: plot.factNotes,
+  }
+}
+
+/** Messages API parameters for revising an existing plot package. */
+export function buildReviseRequest({ plot, style, instruction, model = CLAUDE_MODEL }) {
+  const words = Math.round(plot.seconds * WORDS_PER_SECOND)
+  return {
+    model,
+    max_tokens: 16000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'medium' },
+    system: plotSystem(style),
+    tools: [PLOT_TOOL],
+    tool_choice: { type: 'auto' },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          `Here is the current plot package (${formatById(plot.format).label}, tone: ${str(plot.tone, 40) || 'funny'}):`,
+          '',
+          JSON.stringify(plotToInput(plot), null, 1),
+          '',
+          `Revise it: ${str(instruction, 600)}`,
+          '',
+          `Keep what already works. Unless the instruction says otherwise, keep the same characters, the same number of scenes and a total of exactly ${plot.seconds} seconds, with about ${words} words of narration.`,
+          'Call submit_plot with the complete revised package.',
+        ].join('\n'),
+      },
+    ],
+  }
+}
+
+export async function revisePlotWith(create, { plot, style, instruction, model }) {
+  const { input } = await runForTool(create, buildReviseRequest({ plot, style, instruction, model }), PLOT_TOOL.name)
+  return normalizePlot(input, { seconds: plot.seconds, format: plot.format, tone: plot.tone, trend: { title: plot.title }, provider: 'claude' })
+}

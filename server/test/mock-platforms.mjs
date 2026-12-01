@@ -281,7 +281,8 @@ export async function startMockPlatforms() {
       ], 'tool_use')
     }
     if (names.includes('submit_plot')) {
-      if (state.claude.plotAnswersInProse && turns === 0) return msg([{ type: 'text', text: 'Here is a plot idea in prose…' }], 'end_turn')
+      const revising = String(b.messages[0].content).includes('Revise it:')
+      if (state.claude.plotAnswersInProse && turns === 0 && !revising) return msg([{ type: 'text', text: 'Here is a plot idea in prose…' }], 'end_turn')
       const scenes = [
         ['Mo yawns at 3 a.m., staring at the ceiling', 'close-up, slow push in', 'It is 3 a.m. and Mo has tried everything.', '3 A.M. AGAIN', 'clock ticking'],
         ['Mo scrolls a giant glowing phone, eyes wide', 'medium shot', 'Then the internet says: drink this before bed.', 'THE INTERNET SAYS', 'phone buzz'],
@@ -290,7 +291,9 @@ export async function startMockPlatforms() {
         ['Mo snores peacefully as the moon winks', 'wide shot, slow pull out', 'Does it work? A little. The routine helps more than the drink.', 'ROUTINE > DRINK', 'soft snore'],
       ]
       return msg([{ type: 'tool_use', id: 'toolu_p', name: 'submit_plot', input: {
-        title: 'Does the bedtime mocktail work?', hook: 'It is 3 a.m. and Mo has tried everything.', logline: 'Mo tests the viral bedtime drink.',
+        title: revising ? 'Revised: the 3 a.m. mocktail test' : 'Does the bedtime mocktail work?',
+        hook: revising ? 'Mo has not slept in three days. Tonight, he tries the drink.' : 'It is 3 a.m. and Mo has tried everything.',
+        logline: 'Mo tests the viral bedtime drink.',
         beats: ['Hook', 'Setup', 'Test', 'Wait', 'Verdict'], characters: [{ name: 'Mo', look: 'a chunky tangerine-orange blob with stubby arms' }],
         scenes: scenes.map(([visual, camera, narration, on_screen_text, sfx]) => ({ duration_sec: 6, visual, camera, narration, on_screen_text, sfx })),
         caption: 'Would you try it?', hashtags: ['sleep', '#mocktail', 'bedtime routine'], fact_notes: 'Tart cherry has some evidence for sleep; modest effect.',

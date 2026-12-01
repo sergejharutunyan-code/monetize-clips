@@ -1,0 +1,16 @@
+{
+  "name": "ClipForge — trends to animated shorts",
+  "short_name": "ClipForge",
+  "description": "Research trends, write plots for original animated shorts, generate them with Higgsfield and publish to TikTok, Instagram and YouTube.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f9f9f7",
+  "theme_color": "#2a78d6",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

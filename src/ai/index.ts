@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Plot, StylePreset, Trend } from '../types'
 import type { FormatId } from '../../shared/studio.mjs'
-import { localPlot, researchTrendsWith, writePlotWith, type CreateMessage } from '../../shared/studio.mjs'
-import { aiPlot, aiTrends, health, isSignedIn, loadBackend, onBackendChange } from '../backend/api'
+import { localPlot, researchTrendsWith, revisePlotWith, writePlotWith, type CreateMessage } from '../../shared/studio.mjs'
+import { aiPlot, aiRevise, aiTrends, health, isSignedIn, loadBackend, onBackendChange } from '../backend/api'
 import { loadAISettings, onAISettingsChange } from './settings'
 
 export * from './settings'
@@ -126,4 +126,15 @@ export async function writePlot(q: PlotQuery): Promise<PlotResult> {
     plot: localPlot({ trend: q.trend, format: q.format, style: q.style, seconds: q.seconds, tone: q.tone }),
     note: 'Written by the offline template writer. Connect Claude in Accounts for a script written about the actual topic.',
   }
+}
+
+/** Revise a plot with Claude following an instruction (needs Claude: there is no offline reviser). */
+export async function revisePlot(q: { plot: Plot; style: StylePreset; instruction: string }): Promise<Plot> {
+  const { engine } = await resolveEngine()
+  if (engine === 'backend') {
+    const b = loadBackend()
+    return aiRevise(b.apiUrl, b.token, q)
+  }
+  if (engine === 'key') return revisePlotWith(await browserCreate(), q)
+  throw new Error('Revising needs Claude. Add your Anthropic key or connect a backend in Accounts.')
 }

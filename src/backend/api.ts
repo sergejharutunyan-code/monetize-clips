@@ -267,6 +267,9 @@ export const aiPlot = (
   input: { trend: Partial<Trend> & { title: string }; angle?: string; format: FormatId; style: StylePreset; seconds: number; tone?: string; factCheck?: boolean },
 ) => api<{ plot: Plot }>(apiUrl, '/api/ai/plot', { ...jsonBody(input), token, timeoutMs: AI_TIMEOUT }).then((r) => r.plot)
 
+export const aiRevise = (apiUrl: string, token: string, input: { plot: Plot; style: StylePreset; instruction: string }) =>
+  api<{ plot: Plot }>(apiUrl, '/api/ai/revise', { ...jsonBody(input), token, timeoutMs: AI_TIMEOUT }).then((r) => r.plot)
+
 export const googleTrends = (apiUrl: string, token: string, geo: string) =>
   api<{ trends: Trend[] }>(apiUrl, `/api/trends/google?geo=${encodeURIComponent(geo)}`, { token, timeoutMs: 30_000 }).then((r) => r.trends)
 

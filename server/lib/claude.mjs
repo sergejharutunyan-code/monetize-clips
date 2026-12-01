@@ -3,7 +3,7 @@
 // "own key" mode sends exactly the same thing.
 
 import Anthropic from '@anthropic-ai/sdk'
-import { CLAUDE_MODEL, researchTrendsWith, writePlotWith } from '../../shared/studio.mjs'
+import { CLAUDE_MODEL, researchTrendsWith, revisePlotWith, writePlotWith } from '../../shared/studio.mjs'
 
 export const MODEL = process.env.CLIPFORGE_MODEL || CLAUDE_MODEL
 export const isConfigured = () => Boolean(process.env.ANTHROPIC_API_KEY)
@@ -26,3 +26,4 @@ async function create(params) {
 
 export const researchTrends = (opts) => researchTrendsWith(create, { ...opts, model: MODEL })
 export const writePlot = (opts) => writePlotWith(create, { ...opts, model: MODEL })
+export const revisePlot = (opts) => revisePlotWith(create, { ...opts, model: MODEL })

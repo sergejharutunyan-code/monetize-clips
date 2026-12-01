@@ -182,6 +182,23 @@ export function createApp() {
     }
   })
 
+  app.post('/api/ai/revise', requireAuth, async (req, res) => {
+    if (!aiGuard(res)) return
+    const b = req.body || {}
+    const style = cleanStyle(b.style)
+    const plot = b.plot
+    const instruction = String(b.instruction || '').trim().slice(0, 600)
+    const scenesOk = Array.isArray(plot?.scenes) && plot.scenes.length > 0 && plot.scenes.length <= 14
+    if (!scenesOk || !instruction || !style || !FORMAT_IDS.includes(plot.format)) {
+      return res.status(400).json({ error: 'Send { plot, style, instruction }.' })
+    }
+    try {
+      res.json({ plot: await claude.revisePlot({ plot, style, instruction }) })
+    } catch (e) {
+      aiFail(res, e)
+    }
+  })
+
   // ---- Trend signals ----
   app.get('/api/trends/google', requireAuth, async (req, res) => {
     try {
